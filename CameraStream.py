@@ -1,0 +1,153 @@
+import cv2
+import numpy as np
+import os
+from testFacenet import identify_face, enroll_face
+import time
+
+RECOGNITION_INTERVAL = float(os.getenv("RECOGNITION_INTERVAL",1.0))
+last_recognition=0
+similarity=0
+last_user = None
+
+capture_count = 0
+latest_face = None
+capture_directory = "training_data"
+os.makedirs(capture_directory, exist_ok=True)
+for person_id in os.listdir(capture_directory):
+    person_dir = os.path.join(capture_directory,person_id)
+    if not os.path.isdir(person_dir):
+        continue
+    for filename in os.listdir(person_dir):
+        if filename.lower().endswith((".jpg","jpeg","png")):
+            image_path = os.path.join(person_dir,filename)
+            enroll_face(person_id,image_path)
+#Load classifier
+model_path = "classifiers/face_detection_yunet_2023mar.onnx"
+
+detector = cv2.FaceDetectorYN.create(
+    model_path,
+    "",
+    (320,320),
+    score_threshold=0.8,
+    nms_threshold=0.3,
+    top_k=5000
+)
+
+def getCaptureName():
+    if last_user is None:
+        print("User must be found to save capture")
+    captureDir = os.path.join(capture_directory,str(last_user))
+    index = len(os.listdir(captureDir))
+    print(f"Directory has {index} files.")
+    return os.path.join(captureDir,f"face_{index:03}.jpg")
+
+def detectFace(img, found):
+    global last_recognition
+    global last_user
+    global similarity
+    current_time = time.time()
+    face_img = img.copy()
+    height, width = img.shape[:2]
+
+    #Match dimensions
+    detector.setInputSize((width,height))
+
+    _,faces=detector.detect(img)
+
+    if faces is None:
+        faces=[]
+    face_count = len(faces)
+
+    #Face recognition
+    if face_count>0:
+        if current_time - last_recognition >= RECOGNITION_INTERVAL:
+            x, y, w, h = faces[0][:4].astype(int)
+            face_crop = img[y:y+h,x:x+w].copy()
+            identity,similarity = identify_face(face_crop)
+            last_user = identity
+            print("Recognition:",identity,similarity)
+            last_recognition = current_time
+
+    if face_count<found:
+        print("Lost face, down to ", face_count)
+        found = face_count
+
+    if face_count>found:
+        print("Found face, up to ",face_count)
+        found = face_count
+
+    for face in faces:
+        #Box time
+        x,y,w,h = face[:4].astype(int)
+
+        #Confidence score
+        confidence = face[14]
+
+        global latest_face
+        latest_face = img[y:y+h,x:x+w].copy()
+
+        #Slap that box down
+        cv2.rectangle(
+            face_img, #Img to draw on
+            (x,y), #Start point
+            (x+w,y+h), #End point
+            (255,0,0), #Color
+            2 #Thickness
+        )
+
+        cv2.putText(
+            face_img,
+            f"{last_user}: {similarity*100:.0f}% match",
+            (x,y-10),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.7,
+            (0,0,0),
+            6,
+        )
+        cv2.putText(
+            face_img,
+            f"{last_user}: {similarity*100:.0f}% match",
+            (x, y - 10),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.7,
+            (255, 255, 255),
+            2,
+        )
+
+    return face_img, found, last_user
+
+camera = cv2.VideoCapture(0)
+
+if not camera.isOpened():
+    print("Camera not opened. Check configuration.")
+    exit()
+else:
+    print("Camera opened.")
+
+found = 0
+capture_count = 0
+while True:
+    success, frame = camera.read()
+    if not success:
+        break
+    frame=cv2.flip(frame,1)
+    frame,found,_ = detectFace(frame,found)
+    cv2.imshow("Camera",frame)
+    key = cv2.waitKey(1) & 0xff
+
+    if key == ord('c'):
+        if latest_face is not None:
+            identify_face(frame)
+            if last_user is not None:
+                filename = getCaptureName()
+                cv2.imwrite(filename,latest_face)
+                capture_count+=1
+                print("Captured:",filename)
+            else:
+                print("No face captured")
+    if key==ord('q'):
+        break
+camera.release()
+cv2.destroyAllWindows()
+
+
