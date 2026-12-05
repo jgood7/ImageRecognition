@@ -1,6 +1,7 @@
+from pathlib import Path
 import cv2
-import numpy as np
 import os
+import testFacenet
 from testFacenet import identify_face, enroll_face
 import time
 import tkinter as tk
@@ -82,7 +83,7 @@ def getCaptureName():
         os.mkdir(captureDir)
         print("New dir created for user ",str(last_user))
     index = len(os.listdir(captureDir))
-    return os.path.join(captureDir,f"face_{index:03}.jpg")
+    return os.path.join(captureDir,f"face_{index:03}.jpg"),index
 
 def detectFace(img, found):
     global last_recognition
@@ -184,11 +185,14 @@ while True:
             if found > 0 and last_user is None:
                 last_user = addNewUser(latest_face)
             if last_user is not None:
-                filename = getCaptureName()
-                cv2.imwrite(filename,latest_face)
-                capture_count+=1
-                print("Captured:",filename)
-                capture_stack.append(filename)
+                filename,index = getCaptureName()
+                if index>=testFacenet.MAX_EMBEDDINGS:
+                    print(f"{last_user} has reached the image limit of {testFacenet.MAX_EMBEDDINGS}")
+                else:
+                    cv2.imwrite(filename,latest_face)
+                    capture_count+=1
+                    print("Captured:",filename)
+                    capture_stack.append(filename)
             else:
                 print("No face captured")
     if key==ord('q'):
@@ -204,7 +208,14 @@ while True:
             except Exception as e:
                 print("Failed due to exception:",e)
         else:
-            print("No new captures exist from this session")
+            print("No new unenrolled captures exist from this session")
+    if key==ord('e'):
+        print("Enrolling new images into training data...")
+        #Purge capture stack to prevent duplicates
+        for file in capture_stack:
+            enroll_face(Path(file).parent.name,file)
+        capture_stack = []
+        print("Enrollment up to date")
 
 camera.release()
 cv2.destroyAllWindows()
