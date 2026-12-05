@@ -3,6 +3,9 @@ import numpy as np
 import os
 from testFacenet import identify_face, enroll_face
 import time
+import tkinter as tk
+from tkinter import ttk
+from PIL import Image, ImageTk
 
 RECOGNITION_INTERVAL = float(os.getenv("RECOGNITION_INTERVAL",1.0))
 last_recognition=0
@@ -34,12 +37,51 @@ detector = cv2.FaceDetectorYN.create(
     top_k=5000
 )
 
+def addNewUser(face_img):
+    root = tk.Tk()
+    root.title = "Whose face is this?"
+    root.resizable(False,False)
+    selected = {"value":None}
+
+    rgb = cv2.cvtColor(face_img,cv2.COLOR_BGR2RGB)
+    image = Image.fromarray(rgb)
+    image.thumbnail((300,300))
+    photo = ImageTk.PhotoImage(image)
+    tk.Label(root,image=photo).pack(padx=15,pady=15)
+
+    tk.Label(
+        root,
+        text="Who is this?",
+        font=("Arial",14,"bold")
+    ).pack(pady=5)
+
+    entry = ttk.Entry(root,width=30)
+    entry.pack(padx=15,pady=15)
+    entry.focus_set()
+
+    def submit():
+        name = entry.get().strip()
+        if name:
+            selected["value"]=name
+            root.destroy()
+    def cancel():
+        root.destroy()
+    buttons = tk.Frame(root)
+    buttons.pack(pady=10)
+    ttk.Button(buttons,text="Save",command=submit).pack(side="left",padx=5)
+    ttk.Button(buttons, text="Cancel", command=cancel).pack(side="left", padx=5)
+    root.bind("<Return>",lambda event:submit())
+    root.mainloop()
+    return selected['value']
+
 def getCaptureName():
     if last_user is None:
         print("User must be found to save capture")
     captureDir = os.path.join(capture_directory,str(last_user))
+    if not os.path.isdir(captureDir):
+        os.mkdir(captureDir)
+        print("New dir created for user ",str(last_user))
     index = len(os.listdir(captureDir))
-    print(f"Directory has {index} files.")
     return os.path.join(captureDir,f"face_{index:03}.jpg")
 
 def detectFace(img, found):
@@ -139,6 +181,8 @@ while True:
     if key == ord('c'):
         if latest_face is not None:
             identify_face(frame)
+            if found > 0 and last_user is None:
+                last_user = addNewUser(latest_face)
             if last_user is not None:
                 filename = getCaptureName()
                 cv2.imwrite(filename,latest_face)
@@ -146,10 +190,7 @@ while True:
                 print("Captured:",filename)
                 capture_stack.append(filename)
             else:
-                if found>0:
-                    print("Set up new face probably")
-                else:
-                    print("No face captured")
+                print("No face captured")
     if key==ord('q'):
         break
     if key==ord('z'):
