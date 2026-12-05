@@ -12,6 +12,7 @@ last_user = None
 capture_count = 0
 latest_face = None
 capture_directory = "training_data"
+capture_stack = []
 os.makedirs(capture_directory, exist_ok=True)
 for person_id in os.listdir(capture_directory):
     person_dir = os.path.join(capture_directory,person_id)
@@ -65,15 +66,15 @@ def detectFace(img, found):
             face_crop = img[y:y+h,x:x+w].copy()
             identity,similarity = identify_face(face_crop)
             last_user = identity
-            print("Recognition:",identity,similarity)
+            # print("Recognition:",identity,similarity)
             last_recognition = current_time
 
     if face_count<found:
-        print("Lost face, down to ", face_count)
+        # print("Lost face, down to ", face_count)
         found = face_count
 
     if face_count>found:
-        print("Found face, up to ",face_count)
+        # print("Found face, up to ",face_count)
         found = face_count
 
     for face in faces:
@@ -143,10 +144,27 @@ while True:
                 cv2.imwrite(filename,latest_face)
                 capture_count+=1
                 print("Captured:",filename)
+                capture_stack.append(filename)
             else:
-                print("No face captured")
+                if found>0:
+                    print("Set up new face probably")
+                else:
+                    print("No face captured")
     if key==ord('q'):
         break
+    if key==ord('z'):
+        if len(capture_stack)>0:
+            try:
+                print("Removing capture ", capture_stack[-1])
+                os.remove(capture_stack[-1])
+                #trim stack
+                capture_stack = capture_stack[0:len(capture_stack)-1]
+                print("Removed")
+            except Exception as e:
+                print("Failed due to exception:",e)
+        else:
+            print("No new captures exist from this session")
+
 camera.release()
 cv2.destroyAllWindows()
 
